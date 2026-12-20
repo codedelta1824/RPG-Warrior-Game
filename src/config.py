@@ -25,6 +25,7 @@ SAW_BLADE_IMAGE_NAME = "Saw_Blade"
 # Placed nicely in the bottom right corner (Width: 1920, Height: 1080)
 SPEAKER_BTN = pygame.Rect(WIDTH - 90, HEIGHT - 90, 60, 60)
 GEAR_BTN    = pygame.Rect(WIDTH - 170, HEIGHT - 90, 60, 60)
+CREDIT_BUTTON = pygame.Rect(28, HEIGHT - 88, 210, 58)
 
 # The popup selection frame that appears directly above the gear button
 CHANGE_SOUND_BTN = pygame.Rect(WIDTH - 250, HEIGHT - 150, 140, 45)

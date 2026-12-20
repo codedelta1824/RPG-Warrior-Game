@@ -8,7 +8,7 @@ from src.config import (
     MP_BACK_BTN, BG_MENU_RECT, BG_PREVIEW_SIZE, BG_SLIDE_LEFT_BTN,
     BG_SLIDE_RIGHT_BTN, BG_SELECT_BTN, BG_BACK_BTN, FONT, SMALL_FONT,
     MENU_FONT, AVATAR_PATH, BUTTON_WIDTH, BUTTON_HEIGHT,
-    BUTTON_PADDING, BUTTON_BORDER_RADIUS,
+    BUTTON_PADDING, BUTTON_BORDER_RADIUS, CREDIT_BUTTON,
 )
 from src.states import GameState
 from src.player import (
@@ -225,7 +225,7 @@ def draw_instruction_card(surface, rect, image_surface, title, key_label, extra_
     pygame.draw.rect(surface, (40, 40, 45), rect, border_radius=16)
     pygame.draw.rect(surface, (100, 110, 130), rect, width=2, border_radius=16)
 
-    icon_size = min(120, rect.height - 24)
+    icon_size = min(150, rect.height - 16)
     icon_rect = pygame.Rect(rect.x + 16, rect.y + 16, icon_size, icon_size)
     icon = pygame.transform.smoothscale(image_surface, (icon_size, icon_size))
     surface.blit(icon, icon_rect.topleft)
@@ -289,7 +289,7 @@ def draw_background_changer_menu(surface, local_index):
     surface.blit(title, (BG_MENU_RECT.centerx - title.get_width() // 2, BG_MENU_RECT.y + 40))
 
     if 0 <= local_index < len(available_backgrounds):
-        file_name, original_surface = available_backgrounds[local_index]
+        _, original_surface = available_backgrounds[local_index]
 
         preview_rect = pygame.Rect(BG_MENU_RECT.centerx - BG_PREVIEW_SIZE[0] // 2, BG_MENU_RECT.y + 160, *BG_PREVIEW_SIZE)
         scaled_preview = pygame.transform.scale(original_surface, BG_PREVIEW_SIZE)
@@ -297,7 +297,7 @@ def draw_background_changer_menu(surface, local_index):
         surface.blit(scaled_preview, preview_rect.topleft)
         pygame.draw.rect(surface, (255, 255, 255), preview_rect, width=3)
 
-        name_txt = FONT.render(file_name, True, (255, 255, 100))
+        name_txt = FONT.render(f"STAGE {local_index + 1}", True, (255, 225, 125))
         surface.blit(name_txt, (BG_MENU_RECT.centerx - name_txt.get_width() // 2, BG_MENU_RECT.y + 440))
 
         tracker_text = SMALL_FONT.render(f"Image {local_index + 1} of {len(available_backgrounds)}", True, (200, 200, 200))
@@ -477,6 +477,22 @@ class UIManager:
         # Initialize lava drops for menu animation
         self.lava_drops = []
         self.lava_drop_timer = 0
+
+        self._set_golden_cursor()
+
+    @staticmethod
+    def _set_golden_cursor():
+        """Use a bright gold pointer with a small highlight for the game cursor."""
+        try:
+            cursor_surface = pygame.Surface((28, 34), pygame.SRCALPHA)
+            points = [(2, 1), (2, 27), (9, 20), (14, 32), (19, 30), (14, 18), (25, 18)]
+            pygame.draw.polygon(cursor_surface, (255, 205, 55), points)
+            pygame.draw.polygon(cursor_surface, (255, 248, 190), points, width=2)
+            pygame.draw.line(cursor_surface, (255, 255, 235), (5, 5), (5, 22), width=2)
+            pygame.draw.line(cursor_surface, (255, 238, 145), (7, 25), (11, 21), width=2)
+            pygame.mouse.set_cursor(pygame.cursors.Cursor((2, 1), cursor_surface))
+        except (AttributeError, pygame.error, TypeError):
+            pass
     
     
     def play_menu_music(self):
@@ -559,11 +575,16 @@ class UIManager:
 
         if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
             if self.state == GameState.MAIN_MENU:
+                if CREDIT_BUTTON.collidepoint(mouse_pos):
+                    self.state = GameState.CREDITS
+                    return {"handled": True}
                 result = self._handle_main_menu_click(mouse_pos)
                 if result:
                     return result
             elif self.state == GameState.HOW_TO_PLAY:
                 # Clicking anywhere closes the How To Play overlay
+                self.state = GameState.MAIN_MENU
+            elif self.state == GameState.CREDITS:
                 self.state = GameState.MAIN_MENU
             elif self.state == GameState.NAME_INPUT:
                 self._handle_name_input_mouse(mouse_pos, player1, player2)
@@ -862,7 +883,7 @@ class UIManager:
                 self.state = GameState.PLAYING
             elif self.state == GameState.OPTIONS:
                 self.state = GameState.PAUSED
-            elif self.state in (GameState.MULTIPLAYER_MENU, GameState.HOW_TO_PLAY, GameState.AVATAR_MENU, GameState.SINGLE_PLAYER_NAME_INPUT):
+            elif self.state in (GameState.MULTIPLAYER_MENU, GameState.HOW_TO_PLAY, GameState.CREDITS, GameState.AVATAR_MENU, GameState.SINGLE_PLAYER_NAME_INPUT):
                 self.state = GameState.MAIN_MENU
 
         if self.state == GameState.GAME_OVER and event.key == pygame.K_SPACE and not self.round_lost:
@@ -983,7 +1004,7 @@ class UIManager:
         if self.state == GameState.PLAYING and self.single_player_mode and self.bot is not None:
             if player1.health < 1 or self.bot.health < 1:
                 self._stop_walk_audio(player1, self.bot)
-                self.active_saw_blade = None
+                self._clear_active_saw_blade()
                 if player1.health < 1:
                     self.round_lost = True
                     self.round_victory = False
@@ -1003,6 +1024,9 @@ class UIManager:
 
         elif self.state == GameState.PLAYING and not self.single_player_mode and (player1.health < 1 or player2.health < 1):
             self.state = GameState.GAME_OVER
+
+        if self.state != GameState.PLAYING and self.active_saw_blade is not None:
+            self._clear_active_saw_blade()
 
         if self.active_saw_blade:
             self.active_saw_blade.update()
@@ -1036,6 +1060,7 @@ class UIManager:
         # --- SCREEN ROUTER DRAWING SYSTEM ---
         if self.state == GameState.MAIN_MENU:
             draw_main_menu(surface, self.main_menu_buttons, self.lava_drops)
+            draw_ornate_button(surface, CREDIT_BUTTON, "CREDITS", mouse_pos)
             
             # =================================================================
             # AUDIO ICON DRAWING (Now safely locked inside MAIN_MENU state!)
@@ -1093,6 +1118,8 @@ class UIManager:
             self._draw_avatar_menu(surface)
         elif self.state == GameState.HOW_TO_PLAY:
             self._draw_how_to_play(surface)
+        elif self.state == GameState.CREDITS:
+            self._draw_credits(surface)
         elif self.state == GameState.ROUND_RESULT:
             self._draw_game_screen(surface, player1, player2)
             self._draw_round_result_overlay(surface)
@@ -1245,6 +1272,27 @@ class UIManager:
         instruction = SMALL_FONT.render("CLICK TO GO TO MENU OR PRESS ESC", True, (200, 200, 200))
         surface.blit(instruction, (BG_MENU_RECT.centerx - instruction.get_width() // 2, BG_MENU_RECT.bottom - 130))
 
+    def _draw_credits(self, surface):
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((8, 8, 12, 210))
+        surface.blit(overlay, (0, 0))
+
+        panel = pygame.Rect(0, 0, 300, 400)
+        panel.center = (WIDTH // 2, HEIGHT // 2)
+        pygame.draw.rect(surface, (28, 24, 16), panel, border_radius=18)
+        pygame.draw.rect(surface, (212, 175, 55), panel, width=4, border_radius=18)
+        pygame.draw.rect(surface, (255, 232, 150), panel.inflate(-14, -14), width=1, border_radius=12)
+
+        title_font = pygame.font.SysFont("Arial", 25, bold=True)
+        credit_font = pygame.font.SysFont("Arial", 24, bold=True)
+        title = title_font.render("CREDIT GOES TO", True, (255, 224, 120))
+        developer = credit_font.render("DEVELOPER", True, (255, 245, 190))
+        surface.blit(title, title.get_rect(center=(panel.centerx, panel.y + 145)))
+        surface.blit(developer, developer.get_rect(center=(panel.centerx, panel.y + 205)))
+
+        hint = SMALL_FONT.render("CLICK OR PRESS ESC TO CLOSE", True, (220, 195, 115))
+        surface.blit(hint, hint.get_rect(center=(panel.centerx, panel.bottom - 42)))
+
     def _draw_game_screen(self, surface, player1, player2):
         from src.player import game_background
 
@@ -1383,6 +1431,11 @@ class UIManager:
                 except Exception:
                     pass
 
+    def _clear_active_saw_blade(self):
+        if self.active_saw_blade is not None:
+            self.active_saw_blade.stop()
+            self.active_saw_blade = None
+
     def _advance_round(self, player1):
         if self.current_round < 3:
             self.current_round += 1
@@ -1402,7 +1455,7 @@ class UIManager:
     def _reset_to_menu(self, player1, player2):
         self.single_player_mode = False
         self.bot = None
-        self.active_saw_blade = None
+        self._clear_active_saw_blade()
         self.current_round = 1
         self.round_result_message = ""
         self.round_lost = False
@@ -1422,7 +1475,7 @@ class UIManager:
             player2.state = "idle"
 
     def _draw_how_to_play(self, surface):
-        # Full-screen scrollable instructional overlay
+        # Two large control columns and wrapped lower panels keep all guidance visible.
         try:
             from src.player import (
                 left_walk_frames, left_attack_frames, left_defend_frames, left_jump_frames,
@@ -1434,22 +1487,17 @@ class UIManager:
 
         surface.fill((30, 30, 35))
 
-        title = MENU_FONT.render("HOW TO PLAY — COMPLETE GUIDE", True, (245, 245, 245))
-        surface.blit(title, (WIDTH // 2 - title.get_width() // 2, 20))
+        title = MENU_FONT.render("HOW TO PLAY", True, (245, 245, 245))
+        surface.blit(title, title.get_rect(center=(WIDTH // 2, 34)))
+        subtitle = SMALL_FONT.render("BASIC CONTROLS — PLAYER 1 ON THE LEFT, PLAYER 2 ON THE RIGHT", True, (255, 215, 0))
+        surface.blit(subtitle, subtitle.get_rect(center=(WIDTH // 2, 79)))
 
-        # ========== CONTROLS SECTION ==========
-        subtitle = SMALL_FONT.render("BASIC CONTROLS", True, (255, 215, 0))
-        surface.blit(subtitle, (50, 80))
-
-        info_txt = SMALL_FONT.render("Left player: W A S D F R  |  Right player: ↑ ↓ ← → P O", True, (190, 190, 200))
-        surface.blit(info_txt, (50, 115))
-
-        card_w = 420
-        card_h = 100
-        gap = 8
+        card_w = 850
+        card_h = 92
+        gap = 7
         left_x = 50
         right_x = WIDTH - 50 - card_w
-        top_y = 160
+        top_y = 125
 
         left_actions = [
             ("W - JUMP", left_jump_frames[0] if left_jump_frames else None, "W"),
@@ -1477,64 +1525,60 @@ class UIManager:
             rect = pygame.Rect(right_x, card_y, card_w, card_h)
             draw_instruction_card(surface, rect, frame_surf or pygame.Surface((1, 1), pygame.SRCALPHA), text, key_text)
 
-        # ========== SPECIAL MOVE SECTION ==========
-        special_y = top_y + len(left_actions) * (card_h + gap) + 30
+        body_font = pygame.font.SysFont("Arial", 16)
+        panel_y = 630
+        panel_h = 390
+        panel_w = 580
+        panel_gap = 40
+        panel_xs = (50, 50 + panel_w + panel_gap, 50 + 2 * (panel_w + panel_gap))
 
-        special_title = SMALL_FONT.render("SPECIAL MOVE - SAW BLADE", True, (255, 215, 0))
-        surface.blit(special_title, (50, special_y))
+        def draw_info_panel(x, heading, entries):
+            panel = pygame.Rect(x, panel_y, panel_w, panel_h)
+            pygame.draw.rect(surface, (38, 38, 44), panel, border_radius=14)
+            pygame.draw.rect(surface, (130, 105, 50), panel, width=2, border_radius=14)
+            heading_surf = SMALL_FONT.render(heading, True, (255, 215, 0))
+            surface.blit(heading_surf, (panel.x + 18, panel.y + 16))
+            text_y = panel.y + 55
+            max_width = panel.width - 36
+            for entry in entries:
+                words = entry.split()
+                wrapped = []
+                current = ""
+                for word in words:
+                    candidate = f"{current} {word}".strip()
+                    if current and body_font.size(candidate)[0] > max_width:
+                        wrapped.append(current)
+                        current = word
+                    else:
+                        current = candidate
+                if current:
+                    wrapped.append(current)
+                for line_index, line in enumerate(wrapped):
+                    prefix = "• " if line_index == 0 else "  "
+                    line_surface = body_font.render(prefix + line, True, (215, 215, 220))
+                    surface.blit(line_surface, (panel.x + 18, text_y))
+                    text_y += 22
+                text_y += 7
 
-        special_info = [
-            "• Build Special Meter by landing attacks on opponent",
-            "• When meter is full (golden bar shows 'READY'), press R (left) or O (right)",
-            "• Unleash a spinning saw blade that damages the opponent",
-            "• 5 second cooldown after use - plan your special moves wisely!"
-        ]
+        draw_info_panel(panel_xs[0], "SPECIAL MOVE — SAW BLADE", [
+            "Build the special meter by landing attacks.",
+            "When the gold meter is full, press R (Player 1) or O (Player 2).",
+            "The spinning saw crosses the arena in about 4.25 seconds.",
+            "Using it starts a 5-second cooldown.",
+        ])
+        draw_info_panel(panel_xs[1], "ONLINE MULTIPLAYER (LAN)", [
+            "Choose MULTIPLAYER (LAN) from the main menu.",
+            "Host a room to receive a 6-digit code.",
+            "The client enters that code and joins the room.",
+            "Both players must be on the same Wi-Fi network.",
+            "The host controls the left player; the client controls the right player.",
+        ])
+        draw_info_panel(panel_xs[2], "ATTACK & DEFEND", [
+            "Attack: tap F or P once to swing (about 0.3 seconds).",
+            "Defend: tap S or DOWN to toggle defending on or off.",
+            "Your shield absorbs damage while you defend.",
+            "You cannot jump while an attack is active; time your moves.",
+        ])
 
-        special_text_y = special_y + 35
-        for line in special_info:
-            line_surf = pygame.font.SysFont("Arial", 16, bold=False).render(line, True, (200, 200, 210))
-            surface.blit(line_surf, (70, special_text_y))
-            special_text_y += 28
-
-        # ========== MULTIPLAYER (LAN) SECTION ==========
-        mp_y = special_text_y + 30
-
-        mp_title = SMALL_FONT.render("ONLINE MULTIPLAYER (LAN)", True, (255, 215, 0))
-        surface.blit(mp_title, (50, mp_y))
-
-        mp_steps = [
-            "1. SELECT 'MULTIPLAYER (LAN)' FROM MAIN MENU",
-            "2. HOST: Click 'HOST GAME ROOM' - you'll get a 6-digit code",
-            "3. CLIENT: Click input box, enter the 6-digit code from host",
-            "4. BOTH MUST BE ON THE SAME WiFi NETWORK",
-            "5. After client joins, game starts - host is left player, client is right",
-            "6. Note: For LAN on different machines, modify host IP in network settings"
-        ]
-
-        mp_text_y = mp_y + 35
-        for step in mp_steps:
-            step_surf = pygame.font.SysFont("Arial", 16, bold=False).render(step, True, (200, 200, 210))
-            surface.blit(step_surf, (70, mp_text_y))
-            mp_text_y += 26
-
-        # ========== ATTACK & DEFEND MECHANICS ==========
-        mechanics_y = mp_text_y + 30
-
-        mech_title = SMALL_FONT.render("ATTACK & DEFEND MECHANICS", True, (255, 215, 0))
-        surface.blit(mech_title, (50, mechanics_y))
-
-        mech_info = [
-            "ATTACK: Click F/P once and hold briefly - automatic swing takes ~0.3 seconds",
-            "DEFEND: Click S/DOWN to toggle defend mode ON/OFF - stay locked in position",
-            "SHIELD: Defend absorbs damage with a shield bar - use strategically",
-            "⚠ IMPORTANT: Cannot attack or jump while already attacking. Plan ahead!"
-        ]
-
-        mech_text_y = mechanics_y + 35
-        for info in mech_info:
-            info_surf = pygame.font.SysFont("Arial", 16, bold=False).render(info, True, (200, 200, 210))
-            surface.blit(info_surf, (70, mech_text_y))
-            mech_text_y += 26
-
-        footer = SMALL_FONT.render("CLICK TO GO TO MENU OR PRESS ESC", True, (200, 200, 200))
-        surface.blit(footer, (WIDTH // 2 - footer.get_width() // 2, HEIGHT - 40))
+        footer = SMALL_FONT.render("CLICK TO GO TO MENU OR PRESS ESC", True, (220, 220, 225))
+        surface.blit(footer, footer.get_rect(center=(WIDTH // 2, HEIGHT - 24)))
