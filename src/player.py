@@ -284,9 +284,9 @@ class Player:
             return
         if self.saw_blade_sound is not None:
             try:
-                if not self.saw_channel.get_busy():
-                    self.saw_channel.set_volume(0.65)
-                    self.saw_channel.play(self.saw_blade_sound, loops=0)
+                self.saw_channel.stop()
+                self.saw_channel.set_volume(0.65)
+                self.saw_channel.play(self.saw_blade_sound, loops=-1)
             except Exception:
                 pass
 
@@ -499,11 +499,13 @@ class SpecialSawBlade:
     def __init__(self, caster, target):
         self.caster = caster
         self.target = target
-        self.duration_frames = 240
+        self.duration_frames = round(60 * 4.25)
         self.elapsed_frames = 0
         self.damage = 40
         self.active = True
         self.hit_registered = False
+        self.angle = 0
+        self.rotation_degrees_per_frame = 45
 
         self.image = self._load_saw_image()
         self.height = int(PLAYER_SIZE[1] * 1.35)
@@ -555,17 +557,19 @@ class SpecialSawBlade:
             return
         self.elapsed_frames += 1
         self.x += self.velocity
-
-        if self.x <= 0 or self.x >= WIDTH - self.image.get_width():
-            self.active = False
-            self.caster._stop_saw_blade_audio()
-            return
+        self.angle = (self.angle + self.rotation_degrees_per_frame) % 360
 
         if self.elapsed_frames >= self.duration_frames:
-            self.active = False
-            self.caster._stop_saw_blade_audio()
+            self.x = self.target_x
+            self.stop()
             return
         self._check_collision()
+
+    def stop(self):
+        """Deactivate the blade and stop its looping sound immediately."""
+        if self.active:
+            self.active = False
+        self.caster._stop_saw_blade_audio()
 
     def _check_collision(self):
         if self.hit_registered or not self.active:
@@ -577,11 +581,18 @@ class SpecialSawBlade:
             if self.target.health < 0:
                 self.target.health = 0
             self.hit_registered = True
+            if self.target.health <= 0:
+                self.stop()
 
     def draw(self, surface):
         if not self.active:
             return
-        surface.blit(self.image, (int(self.x), int(self.y)))
+        rotated_image = pygame.transform.rotate(self.image, self.angle)
+        draw_rect = rotated_image.get_rect(center=(
+            int(self.x + self.image.get_width() / 2),
+            int(self.y + self.image.get_height() / 2),
+        ))
+        surface.blit(rotated_image, draw_rect)
 
 class Bot(Player):
     """AI bot player for single player mode with difficulty progression."""

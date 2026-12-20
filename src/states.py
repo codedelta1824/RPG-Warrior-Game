@@ -9,6 +9,7 @@ class GameState(Enum):
     PLAYING = auto()
     PAUSED = auto()
     HOW_TO_PLAY = auto()
+    CREDITS = auto()
     OPTIONS = auto()
     BACKGROUND_MENU = auto()
     AVATAR_MENU = auto()
